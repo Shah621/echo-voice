@@ -1,0 +1,12 @@
+# Local speech models + Claude. CPU-friendly: Silero VAD, Whisper small.en (int8), Piper.
+#   echo-voice download-models && echo-voice serve
+name: concierge
+greeting: "Hi, this is Echo. How can I help you today?"
+tools: [get_time, order_status, transfer_to_human, end_call]
+llm: {provider: claude, model: claude-opus-5-5, effort: low, max_tokens: 1024, fast_mode: false}
+asr: {provider: whisper, model: small.en, compute_type: int8, partial_interval_s: 0.6}
+tts: {provider: piper, voice: en_US-lessac-medium, models_dir: models/piper}
+vad: {provider: silero, threshold: 0.5, neg_threshold: 0.35, min_speech_ms: 96}
+turn: {provider: heuristic, min_endpoint_ms: 250, max_endpoint_ms: 1400}
+barge_in: {enabled: true, min_speech_ms: 300, confirm_words: 0}
+speculative: true

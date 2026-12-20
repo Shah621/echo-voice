@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with: {enable-cache: true}
+      - run: uv lock --check
+      - run: uv sync --frozen --extra local --extra webrtc
+      - run: uv run --no-sync ruff check src tests
+      - run: uv run --no-sync ruff format --check src tests
+      - run: uv run --no-sync mypy
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with: {enable-cache: true}
+      - run: uv sync --frozen --extra local --extra webrtc
+      - run: uv run --no-sync pytest -q --cov=echo --cov-report=term
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with: {enable-cache: true}
+      - run: uv sync --frozen --extra local --extra webrtc
+      - run: make smoke
+
+  local-models:
+    name: Real local models (Silero, Whisper tiny.en, Piper) end to end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with: {enable-cache: true}
+      - run: uv sync --frozen --extra local --extra webrtc
+      - name: Piper says a sentence, Whisper transcribes it back
+        run: |
+          uv run --no-sync echo-voice say "Please check the status of my order." --out /tmp/say.wav
+          uv run --no-sync echo-voice transcribe /tmp/say.wav --model tiny.en | tee /tmp/t.txt
+          grep -iq "order" /tmp/t.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          tags: echo-voice:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

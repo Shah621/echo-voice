@@ -1,0 +1,12 @@
+# No models and no API key: energy VAD, scripted ASR/LLM, tone TTS. For the smoke test, the load benchmark
+# (measures the platform's own overhead) and trying the UI plumbing.
+name: offline
+greeting: "Hello! This is the offline test agent."
+tools: [get_time, order_status, end_call]
+llm: {provider: scripted, ttft_s: 0.15, word_delay_s: 0.02}
+asr: {provider: scripted, transcripts: ["what time is it", "where is my order A100", "thanks, that is all"], delay_s: 0.05}
+tts: {provider: tone, sample_rate: 16000, ms_per_char: 45, first_chunk_delay_s: 0.05}
+vad: {provider: energy}
+turn: {provider: heuristic, min_endpoint_ms: 250, max_endpoint_ms: 1200}
+barge_in: {enabled: true, min_speech_ms: 300}
+speculative: true

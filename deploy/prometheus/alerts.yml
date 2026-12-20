@@ -1,0 +1,23 @@
+groups:
+  - name: echo-voice
+    rules:
+      - alert: VoiceToVoiceLatencyHigh
+        expr: histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage="voice_to_voice"}[10m]))) > 1.5
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "p90 voice-to-voice latency above 1.5 s"}
+      - alert: LLMTimeToFirstTokenHigh
+        expr: histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage="llm_ttft"}[10m]))) > 1.0
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "p90 LLM time to first token above 1 s"}
+      - alert: PipelineErrors
+        expr: sum(rate(echo_errors_total[5m])) > 0.1
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Voice pipeline errors"}
+      - alert: SessionsNearCapacity
+        expr: sum(echo_sessions_active) > 40
+        for: 5m
+        labels: {severity: info}
+        annotations: {summary: "Close to ECHO_MAX_SESSIONS; add replicas"}

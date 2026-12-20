@@ -1,0 +1,153 @@
+{
+ "title": "echo-voice",
+ "uid": "echo-voice",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Voice-to-voice latency",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"voice_to_voice\"}[5m])))",
+     "legendFormat": "voice_to_voice p50"
+    },
+    {
+     "expr": "histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"voice_to_voice\"}[5m])))",
+     "legendFormat": "voice_to_voice p90"
+    },
+    {
+     "expr": "histogram_quantile(0.99, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"voice_to_voice\"}[5m])))",
+     "legendFormat": "voice_to_voice p99"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Stage latency p90",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"endpointing\"}[5m])))",
+     "legendFormat": "endpointing p90"
+    },
+    {
+     "expr": "histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"asr_final\"}[5m])))",
+     "legendFormat": "asr_final p90"
+    },
+    {
+     "expr": "histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"llm_ttft\"}[5m])))",
+     "legendFormat": "llm_ttft p90"
+    },
+    {
+     "expr": "histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"first_chunk\"}[5m])))",
+     "legendFormat": "first_chunk p90"
+    },
+    {
+     "expr": "histogram_quantile(0.9, sum by (le) (rate(echo_stage_seconds_bucket{stage=\"tts_ttfb\"}[5m])))",
+     "legendFormat": "tts_ttfb p90"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Active sessions",
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (transport) (echo_sessions_active)",
+     "legendFormat": "{{transport}}"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Turns, interruptions, errors / min",
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum(rate(echo_turns_total[5m]))*60",
+     "legendFormat": "turns"
+    },
+    {
+     "expr": "sum(rate(echo_interruptions_total[5m]))*60",
+     "legendFormat": "barge-ins"
+    },
+    {
+     "expr": "sum by (stage) (rate(echo_errors_total[5m]))*60",
+     "legendFormat": "errors {{stage}}"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Speculative generation",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (outcome) (rate(echo_speculative_total[5m]))*60",
+     "legendFormat": "{{outcome}}"
+    }
+   ]
+  }
+ ]
+}

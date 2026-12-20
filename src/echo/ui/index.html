@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>echo-voice</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#0f1115;color:#e7e9ee}
+main{max-width:860px;margin:0 auto;padding:24px}
+h1{font-size:20px} .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button,select,input{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #333;background:#1a1d24;color:inherit}
+button.go{background:#3b82f6;border:none;color:#fff;font-weight:600} button.stop{background:#ef4444;border:none;color:#fff}
+#state{padding:4px 10px;border-radius:12px;background:#222;font-size:13px}
+.listening{color:#9ca3af}.user_speaking{color:#22c55e}.thinking{color:#f59e0b}.speaking{color:#60a5fa}
+#log{margin-top:16px;background:#151821;border:1px solid #262a35;border-radius:10px;padding:12px;height:360px;overflow:auto}
+.u{color:#86efac}.a{color:#93c5fd}.m{color:#9ca3af;font-size:12px;font-family:ui-monospace,monospace}.i{color:#fca5a5}
+</style></head><body><main>
+<h1>echo-voice</h1>
+<div class="row">
+  <select id="agent"></select>
+  <select id="transport"><option value="ws">WebSocket</option><option value="webrtc">WebRTC</option></select>
+  <input id="token" type="password" placeholder="token (if required)" style="width:160px">
+  <button class="go" id="start">Start talking</button><button class="stop" id="stop" disabled>Hang up</button>
+  <span id="state">idle</span>
+</div>
+<div id="log"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const log = (cls, text) => { const d = document.createElement("div"); d.className = cls; d.textContent = text; $("#log").appendChild(d); $("#log").scrollTop = 1e9; };
+let ctx, ws, pc, mic, player, agentLine = null;
+fetch("/api/agents").then(r => r.json()).then(d => { $("#agent").innerHTML = d.agents.map(a => `<option ${a === d.default ? "selected" : ""}>${a}</option>`).join(""); });
+
+function onEvent(e) {
+  if (e.type === "state") { $("#state").textContent = e.state.replace("_", " "); $("#state").className = e.state; if (e.state !== "speaking") agentLine = null; }
+  else if (e.type === "transcript" && e.final) log("u", "you: " + e.text);
+  else if (e.type === "agent_text") { if (!agentLine) { agentLine = document.createElement("div"); agentLine.className = "a"; agentLine.textContent = "agent: "; $("#log").appendChild(agentLine); } agentLine.textContent += e.delta; }
+  else if (e.type === "interrupt") { player && player.port.postMessage("flush"); log("i", "(interrupted — heard: " + (e.heard || "nothing") + ")"); agentLine = null; }
+  else if (e.type === "metrics") { const t = e.turn; log("m", `turn ${t.turn}: voice-to-voice ${t.voice_to_voice_ms ?? "-"} ms · endpointing ${t.endpointing_ms ?? "-"} · LLM TTFT ${t.llm_ttft_ms ?? "-"} · TTS ${t.tts_ttfb_ms ?? "-"}${t.speculative_hit ? " · speculative hit" : ""}`); }
+  else if (e.type === "end") { log("m", "call ended: " + e.reason); stop(); }
+  else if (e.type === "error") log("i", "error: " + e.message);
+}
+
+async function startWS() {
+  ctx = new AudioContext({ sampleRate: 24000 });
+  await ctx.audioWorklet.addModule("/ui/worklet.js");
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  mic = ctx.createMediaStreamSource(stream);
+  const cap = new AudioWorkletNode(ctx, "capture");
+  player = new AudioWorkletNode(ctx, "player");
+  player.connect(ctx.destination);
+  mic.connect(cap);
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => ws.send(JSON.stringify({ type: "start", agent: $("#agent").value, token: $("#token").value, input_sample_rate: 16000, output_sample_rate: 24000 }));
+  ws.onmessage = (m) => {
+    if (typeof m.data === "string") return onEvent(JSON.parse(m.data));
+    const pcm = new Int16Array(m.data), f = new Float32Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
+    player.port.postMessage(f.buffer, [f.buffer]);
+  };
+  ws.onclose = () => stop();
+  cap.port.onmessage = (e) => { if (ws.readyState === 1) ws.send(e.data); };
+}
+
+async function startRTC() {
+  pc = new RTCPeerConnection();
+  const dc = pc.createDataChannel("events");
+  dc.onmessage = (m) => onEvent(JSON.parse(m.data));
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
+  pc.ontrack = (e) => { const a = new Audio(); a.srcObject = e.streams[0] || new MediaStream([e.track]); a.play(); };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(r => { if (pc.iceGatheringState === "complete") r(); else pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r(); });
+  const res = await fetch("/webrtc/offer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type, agent: $("#agent").value }) });
+  if (!res.ok) { log("i", "WebRTC: " + await res.text()); return stop(); }
+  await pc.setRemoteDescription(await res.json());
+}
+
+function stop() {
+  if (ws) { try { ws.send(JSON.stringify({ type: "stop" })); ws.close(); } catch (_) {} ws = null; }
+  if (pc) { pc.close(); pc = null; }
+  if (ctx) { ctx.close(); ctx = null; }
+  $("#start").disabled = false; $("#stop").disabled = true; $("#state").textContent = "idle"; $("#state").className = "";
+}
+$("#start").onclick = async () => {
+  $("#start").disabled = true; $("#stop").disabled = false; $("#log").innerHTML = "";
+  try { await ($("#transport").value === "ws" ? startWS() : startRTC()); } catch (e) { log("i", String(e)); stop(); }
+};
+$("#stop").onclick = stop;
+</script></body></html>
